@@ -189,4 +189,40 @@ const turn=(f,x,z)=>f.g.rotation.y=Math.atan2(x,z);
 let ac;function sfx(f,len){ac??=new AudioContext();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(40,t+len);g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len)}
 let taps=0,tt;addEventListener('click',async e=>{if(!e.target.closest('h1')||mode!='menu')return;clearTimeout(tt);tt=setTimeout(()=>taps=0,1500);if(++taps<7)return;taps=0;
  const c=prompt('Code');if(!c)return;const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.trim().toUpperCase()));
- if([...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('')=='8b24997a40d8773a
+ if([...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('')=='8b24997a40d8773a54964927d23ea4cf92123a314caaa0668f141e8409481272')document.body.classList.add('own')});
+function hit(a,d){if(a.done||a.t<=0||a.t>a.dur*.5)return;a.done=1;const v=d.g.position.clone().sub(a.g.position);v.y=0;
+ const k=a.kind,reach=k=='weapon'?2.2:k=='kick'?1.7:1.4;if(v.length()>reach||d.hp<=0||d.y>.7||v.normalize().dot(V(0,0,1).applyQuaternion(a.g.quaternion))<.3)return;
+ let n=k=='kick'?13:8;
+ if(a===P){const it=S.eq[k=='weapon'?'weapon':k=='kick'?'feet':'hands'];if(it)n+=ITEMS[it][3];if(O.dmg)n*=5}else{n=Math.min(28,5+S.round*2.2);if(O.god)return}
+ if(d!==P&&R()<Math.min(.45,(S.round-1)*.05))n*=.3;
+ d.hp=Math.max(0,d.hp-n);d.hurt=.25;sfx(a===P?180:120,.18);navigator.vibrate?.(40);if(d===P){$('#fx').classList.add('ow');setTimeout(()=>$('#fx').classList.remove('ow'),150)}d.g.position.addScaledVector(v,.25);hud()}
+function end(win){mode='end';$('#joy').hidden=$('#pad').hidden=true;
+ setTimeout(()=>{if(mode!='end')return;const pay=75+75*S.round;
+  if(win){S.coins+=pay;S.round++;save();show(`<h1>VICTORY</h1>You earned 🪙 ${pay}`+btn('fight','NEXT ROUND')+btn('menu','RETURN TO MENU'))}
+  else show('<h1>DEFEAT</h1>'+btn('fight','RETRY')+btn('menu','RETURN TO MENU'));hud()},1200)}
+const clock=new T.Clock();
+function frame(){const dt=Math.min(clock.getDelta(),.05);
+ if(!paused){time+=dt;cau.uniforms.t.value=time;let sp=0;
+  if(mode=='fight'&&P.hp>0){const f=V(Math.sin(yaw),0,Math.cos(yaw)),r=V(-f.z,0,f.x),mv=f.multiplyScalar(-jy).addScaledVector(r,jx),max=O.speed?9:4.5;
+   sp=mv.length()*max;P.g.position.addScaledVector(mv,max*dt);if(sp>.1)turn(P,mv.x,mv.z);
+   const near=foes.filter(e=>e.hp>0).sort((a,b)=>a.g.position.distanceTo(P.g.position)-b.g.position.distanceTo(P.g.position))[0];
+   if(near&&P.t>0){const v=near.g.position.clone().sub(P.g.position);if(v.length()<2.6)turn(P,v.x,v.z)}}
+  P.update(dt,sp);
+  for(const e of foes){let es=0;
+   if(mode=='fight'&&e.hp>0){const v=P.g.position.clone().sub(e.g.position);v.y=0;const d=v.length();v.normalize();turn(e,v.x,v.z);e.cd-=dt;e.dodge-=dt;
+    if(e.dodge>0){es=2;e.g.position.x+=v.z*es*dt*e.side;e.g.position.z-=v.x*es*dt*e.side}
+    else if(d>1.25&&!e.t&&!e.hurt){es=Math.min(6,(d>4?3.4:1.8)+S.round*.25);e.g.position.addScaledVector(v,es*dt)}
+    if(d<1.4&&e.cd<=0&&!e.hurt){e.attack(R()<.6?'punch':'kick');e.cd=(R()<Math.min(.4,S.round*.04)?.45:Math.max(.55,1.6-S.round*.13)+R()*.4)}
+    if(P.t>0&&d<2&&R()<dt*Math.min(2.5,.3+S.round*.25)){e.dodge=.35;e.side=R()<.5?-1:1}}
+   e.update(dt,es);if(mode=='fight'){hit(e,P);hit(P,e)}}
+  for(const f of[P,...foes]){f.g.position.x=T.MathUtils.clamp(f.g.position.x,-17,17);f.g.position.z=T.MathUtils.clamp(f.g.position.z,-17,17)}
+  if(mode=='fight'){if(P.hp<=0)end(false);else if(foes.every(e=>e.hp<=0))end(true)}}
+ const tall=cam.aspect<1,dist=(mode=='menu'?3.6:4.5)*(tall?1.35:1),t=P.g.position.clone();t.y=1;
+ cam.position.set(t.x-Math.sin(yaw)*Math.cos(pitch)*dist,Math.max(.3,t.y+Math.sin(pitch)*dist),t.z-Math.cos(yaw)*Math.cos(pitch)*dist);cam.lookAt(t);
+ ren.render(scene,cam)}
+const URLS=['https://threejs.org/examples/models/gltf/Soldier.glb','https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/models/gltf/Soldier.glb'];
+(async()=>{for(const u of URLS){try{src.p=src.r=await load(u);break}catch(e){}}
+ if(!src.p){show('Default model did not download. Choose a Mixamo .glb or .fbx.<button data-a="p">Choose file</button>');
+  return}start()})();
+function start(){P=new Fighter(src.p);go('menu');ren.setAnimationLoop(frame)}
+</script></body></html>
