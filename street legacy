@@ -1,0 +1,192 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>STREET LEGACY</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<style>
+*{margin:0;box-sizing:border-box;user-select:none;-webkit-user-select:none}
+html,body{height:100%;overflow:hidden;touch-action:none;font:700 14px system-ui;color:#fff;background:#223}
+canvas{display:block;touch-action:none}
+.a{position:fixed}button{font:inherit;color:#fff;background:#111c;border:2px solid #fff6;border-radius:12px;padding:10px 14px;touch-action:none}
+button.go{background:#c8321e}
+#top{left:max(10px,env(safe-area-inset-left));right:10px;top:8px;display:flex;justify-content:space-between;gap:8px;text-shadow:0 2px 4px #000}
+h1{font:italic 900 28px Impact,system-ui}
+#menu{left:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;width:170px}
+#joy{left:18px;bottom:18px;width:120px;height:120px;border-radius:50%;border:3px solid #fff8;background:#0004}
+#knob{position:absolute;left:32px;top:32px;width:50px;height:50px;border-radius:50%;background:#fffb;pointer-events:none}
+#pad{right:12px;bottom:14px;display:grid;grid-template-columns:72px 72px;gap:8px}#pad button{height:60px;border-radius:30px;padding:0}
+.bar{width:38vw;height:12px;background:#0008;border:1px solid #fff}.bar i{display:block;height:100%;background:#3c6}
+.pop{left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,94vw);max-height:90vh;overflow:auto;background:#10141cee;border-radius:14px;padding:14px;display:grid;gap:8px;text-align:center;touch-action:pan-y}
+[hidden]{display:none!important}
+button{font:italic 900 15px system-ui;letter-spacing:.5px;background:linear-gradient(#2b3346ee,#10141cee);border:1px solid #ffffff55;box-shadow:0 4px 0 #0009}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #0009}button.go,#menu .go{background:linear-gradient(#ff7a2f,#c01f1f);border-color:#ffd08a}
+#menu{width:210px}#menu .go{font-size:28px;padding:14px}
+h1{font-size:40px;color:#ffc24a;text-shadow:3px 3px 0 #8a1414,0 6px 14px #000}
+.bar{height:16px;transform:skewX(-18deg);border:2px solid #fff9}.bar i{background:linear-gradient(#ffd34a,#e8561e);transition:width .2s}
+#pad button{box-shadow:0 0 12px #0008}.pop{border:2px solid #ffb347;box-shadow:0 0 40px #000}
+#fx{inset:0;pointer-events:none;background:radial-gradient(transparent 55%,#0007)}#fx.ow{background:radial-gradient(transparent 40%,#d00a)}
+body:not(.own) [data-a=owner],body:not(.own) #menu [data-a=p],body:not(.own) #menu [data-a=r]{display:none}
+</style></head><body>
+<div class="a" id="fx"></div><div class="a" id="top"></div>
+<div class="a" id="menu" hidden><button class="go" data-a="fight">FIGHT</button><button data-a="shop">UNLOCK / SHOP</button><button data-a="owner">OWNER</button><button data-a="p">Load player model</button><button data-a="r">Load rival model</button></div>
+<div class="a" id="joy" hidden><div id="knob"></div></div>
+<div class="a" id="pad" hidden><button data-a="punch">PUNCH</button><button data-a="kick">KICK</button><button data-a="jump">JUMP</button><button class="go" data-a="weapon">WEAPON</button><button data-a="owner">OWNER</button><button data-a="menu">EXIT</button></div>
+<div class="a pop" id="pop">Loading 3D fighter…</div>
+<input type="file" id="file" accept=".glb,.fbx" hidden>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script>onerror=m=>{pop.hidden=false;pop.textContent='Error: '+m};setTimeout(()=>{if(!window.ok)pop.textContent='3D engine did not load. Check internet and open in Chrome.'},15000)</script>
+<script type="module">
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
+import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {Reflector} from 'three/addons/objects/Reflector.js';
+window.ok=1;
+const $=s=>document.querySelector(s),V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),R=Math.random;
+const ITEMS={bat:['Baseball bat',100,'weapon',22],gloves:['Boxing gloves',250,'hands',6],pipe:['Steel pipe',400,'weapon',30],boots:['Combat boots',650,'feet',9],elite:['Elite gloves',1000,'hands',14],blade:['Machete',1500,'weapon',42]};
+let S={coins:0,round:1,own:[],eq:{}};try{Object.assign(S,JSON.parse(localStorage.sl||'{}'))}catch(e){}
+const save=()=>{try{localStorage.sl=JSON.stringify(S)}catch(e){}};
+const O={god:0,dmg:0,speed:0};
+
+const ren=new T.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,1.5));
+ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;ren.toneMapping=T.ACESFilmicToneMapping;document.body.prepend(ren.domElement);
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(55,1,.1,200);
+scene.background=new T.Color(0x8fb0d0);scene.fog=new T.Fog(0x8fb0d0,35,90);
+scene.add(new T.HemisphereLight(0xcfe4ff,0x554433,1.3));
+const sun=new T.DirectionalLight(0xffdcb0,2.6);sun.position.set(8,14,6);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.radius=4;
+Object.assign(sun.shadow.camera,{left:-20,right:20,top:20,bottom:-20});scene.add(sun);
+function size(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener('resize',size);size();
+
+// procedural noise -> colour, normal and roughness maps
+function maps(base,rep,brick){const N=128,h=[],g=Array.from({length:256},R);
+ const n=(x,y,f)=>{const s=N/f,X=x/s|0,Y=y/s|0,u=x/s-X,v=y/s-Y,q=(a,b)=>g[((a%f)*31+(b%f)*7)&255];return (q(X,Y)*(1-u)+q(X+1,Y)*u)*(1-v)+(q(X,Y+1)*(1-u)+q(X+1,Y+1)*u)*v};
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){let k=n(x,y,8)*.5+n(x,y,32)*.3+R()*.2;if(brick&&(y%16<2||(x+(y/16&1)*16)%32<2))k-=.6;h.push(k)}
+ const tex=(fn,srgb)=>{const c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d'),d=x.createImageData(N,N);
+  h.forEach((k,i)=>d.data.set([...fn(k,i),255],i*4));x.putImageData(d,0,0);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep,rep);if(srgb)t.colorSpace=T.SRGBColorSpace;return t};
+ const at=i=>h[(i+h.length)%h.length];
+ return new T.MeshStandardMaterial({map:tex(k=>base.map(c=>c*(.6+k*.7)),1),
+  normalMap:tex((k,i)=>[128+(at(i-1)-at(i+1))*200,128+(at(i+N)-at(i-N))*200,255]),
+  roughnessMap:tex(k=>{const r=150+k*100;return[r,r,r]})})}
+function mesh(geo,mat,x=0,y=0,z=0,p=scene){const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+const B=(w,h,d)=>new T.BoxGeometry(w,h,d),C=(a,b,h)=>new T.CylinderGeometry(a,b,h,12),M=(c,r=.6,m=0)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+mesh(new T.PlaneGeometry(60,60),maps([70,70,74],14)).rotation.x=-Math.PI/2;
+const walls=[maps([150,70,50],3,1),maps([120,110,100],3,1),maps([80,95,115],3,1)],win=new T.MeshStandardMaterial({color:0x223344,roughness:.1,metalness:.8}),
+ aoM=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.3,depthWrite:false});
+for(let s=0;s<4;s++){const side=new T.Group();side.rotation.y=s*Math.PI/2;scene.add(side);
+ for(let i=-2;i<=2;i++){const h=5+R()*7;mesh(B(7,h,4),walls[(i+s+6)%3],i*7.4,h/2,21,side);
+  for(let y=1.8;y<h-1;y+=2)for(let x=-2;x<=2;x+=2)mesh(B(1,1.2,.1),win,i*7.4+x,y,18.96,side);
+  mesh(B(7.2,.02,1),aoM,i*7.4,.01,18.6,side).castShadow=false}
+ mesh(C(.07,.1,5),M(0x222222,.4,.8),9,2.5,15,side);mesh(B(.6,.2,.4),new T.MeshStandardMaterial({emissive:0xffcc77,emissiveIntensity:3}),9,5,15,side);
+ mesh(C(.45,.45,1.1),M(0x2e5a3a,.5,.6),-11,.55,15,side);mesh(B(1.2,1.2,1.2),maps([140,100,60],1),-6,.6,16,side)}
+for(let z=-14;z<15;z+=4)mesh(B(.25,.01,2),M(0xe0c050),0,.006,z);
+// puddle: planar reflection + caustic shimmer
+const mir=new Reflector(new T.CircleGeometry(3,32),{textureWidth:512,textureHeight:512,color:0x667788});mir.rotation.x=-Math.PI/2;mir.position.set(5,.015,3);scene.add(mir);
+const cau=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{t:{value:0}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'uniform float t;varying vec2 u;void main(){vec2 p=u*18.;for(int i=0;i<3;i++)p+=vec2(sin(p.y+t),cos(p.x+t));float c=pow(abs(sin(p.x)*sin(p.y)),4.);gl_FragColor=vec4(.3,.6,.8,c*.35*smoothstep(.5,.3,distance(u,vec2(.5))));}'});
+const cm=mesh(new T.CircleGeometry(3,32),cau,5,.02,3);cm.rotation.x=-Math.PI/2;cm.castShadow=false;
+
+// characters
+function skin(root,tint){root.traverse(o=>{if(!o.isMesh)return;o.castShadow=true;o.frustumCulled=false;
+ const f=m=>{m=m.clone();if(tint)m.color.multiply(new T.Color(tint));m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <dithering_fragment>',
+  '#include <dithering_fragment>\nfloat fr=pow(1.-abs(dot(normalize(vNormal),normalize(vViewPosition))),3.);gl_FragColor.rgb+=fr*vec3(.25,.4,.7)+diffuseColor.rgb*vec3(.12,.03,.01)*(1.-fr);')};return m};
+ o.material=Array.isArray(o.material)?o.material.map(f):f(o.material)})}
+const src={};
+async function load(url,isFbx){if(isFbx){const g=await new FBXLoader().loadAsync(url);return{scene:g,anims:g.animations,off:0}}
+ const g=await new GLTFLoader().loadAsync(url);return{scene:g.scene,anims:g.animations,off:/Soldier/.test(url)?Math.PI:0}}
+class Fighter{
+ constructor(m,tint){this.g=new T.Group();this.body=clone(m.scene);this.body.rotation.y=m.off;skin(this.body,tint);this.g.add(this.body);scene.add(this.g);
+  this.b={};this.body.traverse(o=>{if(o.isBone){const k=o.name.replace(/^.*mixamorig\d*:?/i,'');this.b[k]??=o}});
+  this.g.updateMatrixWorld(true);const y=n=>this.b[n]?.getWorldPosition(V()).y;
+  if(y('Head')===undefined||!this.b.RightHand)throw Error('Model needs a Mixamo-style skeleton');
+  const low=y('LeftToeBase')??y('LeftFoot'),s=1.62/(y('Head')-low);this.body.scale.multiplyScalar(s);this.body.position.y=-low*s+.04;
+  this.mix=new T.AnimationMixer(this.body);const find=r=>m.anims.find(a=>r.test(a.name));
+  this.act={};for(const[k,r]of[['idle',/idle/i],['walk',/walk/i],['run',/run/i]]){const c=find(r)||(k=="idle"&&m.anims[0]);if(c)this.act[k]=this.mix.clipAction(c)}
+  this.gear=new T.Group();scene.add(this.gear);this.items=[];this.reset()}
+ reset(){this.max=this.hp=100;this.t=0;this.kind='';this.cd=1;this.y=this.vy=this.hurt=this.fall=0;this.dodge=0}
+ play(k){const a=this.act[k];if(a&&a!==this.cur){this.cur?.fadeOut(.2);a.reset().fadeIn(.2).play();this.cur=a}}
+ equip(eq){this.gear.clear();this.items=[];for(const id of Object.values(eq)){if(!id)continue;const slot=ITEMS[id][2];
+  for(const side of slot=='weapon'?['Right']:['Right','Left']){const g=new T.Group();this.gear.add(g);
+   if(id=='bat')mesh(C(.065,.025,.9),M(0xc09058),0,.35,0,g);
+   if(id=='pipe')mesh(C(.03,.03,1),M(0x99a0a8,.3,1),0,.38,0,g);
+   if(id=='blade'){mesh(B(.09,.7,.015),M(0xdddddd,.2,1),0,.45,0,g);mesh(C(.025,.025,.18),M(0x111111),0,0,0,g)}
+   if(slot=='hands')mesh(new T.SphereGeometry(.1,16,12),M(id=='elite'?0xd4a520:0xb01818,.35,id=='elite'?.8:0),0,.05,0,g).scale.set(1,1.25,1);
+   if(slot=='feet')mesh(B(.15,.13,.3),M(0x2a2018,.8),0,-.04,.07,g);
+   this.items.push([g,slot,this.b[side+(slot=='feet'?'Foot':'Hand')]])}}}
+ aim(a,c,d,w){const A=this.b[a],Cb=this.b[c];if(!A||!Cb)return;this.keep(A);A.updateWorldMatrix(true,true);
+  const cur=Cb.getWorldPosition(V()).sub(A.getWorldPosition(V())).normalize(),to=V(...d).normalize().applyQuaternion(this.g.quaternion),
+  q=new T.Quaternion().slerp(new T.Quaternion().setFromUnitVectors(cur,to),w),pw=A.parent.getWorldQuaternion(new T.Quaternion()),aw=A.getWorldQuaternion(new T.Quaternion());
+  A.quaternion.copy(pw.invert().multiply(q.multiply(aw)))}
+ keep(A){this.undo.push([A,A.quaternion.clone()])}
+ rot(n,axis,ang){const A=this.b[n];if(!A)return;this.keep(A);A.updateWorldMatrix(true,false);
+  const q=new T.Quaternion().setFromAxisAngle(V(...axis).applyQuaternion(this.g.quaternion),ang),pw=A.parent.getWorldQuaternion(new T.Quaternion()),aw=A.getWorldQuaternion(new T.Quaternion());
+  A.quaternion.copy(pw.invert().multiply(q.multiply(aw)))}
+ arm(side,up,fore,w){this.aim(side+'Arm',side+'ForeArm',up,w);this.aim(side+'ForeArm',side+'Hand',fore,w)}
+ leg(side,up,low,w){this.aim(side+'UpLeg',side+'Leg',up,w);this.aim(side+'Leg',side+'Foot',low,w)}
+ guard(side,w){const x=side=='Left'?1:-1;this.arm(side,[.3*x,-.85,.35],[-.3*x,.8,.5],w)}
+ moves(speed){const k=this.t>0?this.kind:'',p=k?1-this.t/this.dur:0,ss=T.MathUtils.smoothstep,
+   w=Math.min(ss(p,0,.15),1-ss(p,.75,1)),m=ss(p,.22,.48),mix=(a,b)=>a.map((v,i)=>v+(b[i]-v)*m);
+  if(!k){if(mode=='fight'&&speed<3){this.guard('Left',.85);if(!this.weap())this.guard('Right',.85)}return}
+  if(k=='punch'){const side=this.left?'Left':'Right',x=this.left?1:-1,yw=this.left?-1:1;
+   this.rot('Spine',[0,1,0],yw*(-.35+.85*m)*w);this.rot('Spine',[1,0,0],.2*m*w);
+   this.guard(this.left?'Right':'Left',w);this.arm(side,mix([.45*x,-.75,-.45],[0,0,1]),mix([-.1*x,.4,1],[-.12*x,.02,1]),w)}
+  if(k=='kick'){this.rot('Spine',[1,0,0],-.4*m*w);this.rot('Hips',[0,1,0],.3*m*w);this.guard('Left',w);this.guard('Right',w);
+   this.leg('Right',mix([0,-.25,1],[0,.1,1]),mix([0,-1,-.35],[0,.1,1]),w)}
+  if(k=='weapon'){this.rot('Spine',[0,1,0],(-.7+1.4*m)*w);this.rot('Spine',[1,0,0],.3*m*w);this.guard('Left',w);
+   this.arm('Right',mix([-.8,.45,-.4],[.35,-.35,1]),mix([-.2,1,-.6],[.7,-.25,.75]),w)}}
+ attack(k){if(this.t>0||this.hp<=0||(k=='weapon'&&!this.weap()))return false;this.kind=k;this.t=this.dur=k=='punch'?.4:.6;this.done=0;this.left=k=='punch'&&!this.left;return true}
+ weap(){return this===P?S.eq.weapon:null}
+ update(dt,speed){this.hurt=Math.max(0,this.hurt-dt);this.t=Math.max(0,this.t-dt);
+  this.vy-=14*dt;this.y=Math.max(0,this.y+this.vy*dt);this.g.position.y=this.y;
+  for(let i=(this.undo??=[]).length;i--;)this.undo[i][0].quaternion.copy(this.undo[i][1]);this.undo.length=0;
+  this.play(speed>3?'run':speed>.1?'walk':'idle');this.mix.update(dt);
+  this.g.rotation.x=0;if(this.hp<=0){this.fall=Math.min(1,this.fall+dt*2);this.g.rotation.order='YXZ';this.g.rotation.x=-this.fall*1.5;this.g.position.y=.15*this.fall}
+  this.g.updateMatrixWorld(true);
+  const w=this.t>0?Math.sin(Math.PI*(1-this.t/this.dur)):0;
+  if(this.hp>0){
+   if(!this.act.walk&&speed>.1){const s=Math.sin(time*9)*.6;this.aim('RightUpLeg','RightLeg',[0,-1,s],1);this.aim('LeftUpLeg','LeftLeg',[0,-1,-s],1)}
+   this.moves(speed);
+   if(this.y>0){this.aim('LeftUpLeg','LeftLeg',[0,-.5,.8],.7);this.aim('LeftLeg','LeftFoot',[0,-1,-.6],.7)}
+   if(this.hurt)this.aim('Spine','Head',[0,1,-.6],this.hurt*3)}
+  this.g.updateMatrixWorld(true);
+  for(const[g,slot,bone]of this.items){bone.getWorldPosition(g.position);
+   if(slot=='weapon'){const m=T.MathUtils.smoothstep(1-this.t/this.dur,.22,.48),d=this.kind=='weapon'&&w?V(0,1-m,-.6+1.6*m):V(0,1,.5);g.quaternion.setFromUnitVectors(V(0,1,0),d.normalize().applyQuaternion(this.g.quaternion))}
+   else g.quaternion.copy(this.g.quaternion)}}
+ remove(){scene.remove(this.g,this.gear)}
+}
+
+let P,foes=[],mode='menu',paused=false,time=0,yaw=Math.PI,pitch=.3,jx=0,jy=0;
+function spawn(){if(foes.length>=3)return;const f=new Fighter(src.r,0xff8877);f.g.position.set((R()-.5)*8,0,6);f.max=f.hp=85+S.round*40;foes.push(f)}
+function hud(){const e=foes.find(f=>f.hp>0)||foes[0];
+ $('#top').innerHTML=mode=='menu'?`<h1>STREET LEGACY</h1><div>Level ${S.round} · 🪙 ${S.coins}</div>`:
+ `<div>YOU ${Math.ceil(P.hp)}<div class="bar"><i style="width:${P.hp}%"></i></div></div><div>R${S.round}<br>🪙${S.coins}</div><div>RIVAL${foes.length>1?' ×'+foes.length:''}<div class="bar"><i style="width:${e?100*e.hp/e.max:0}%"></i></div></div>`}
+function show(html){const p=$('#pop');p.innerHTML=html||'';p.hidden=!html;paused=!!html}
+function go(m){mode=m;show();foes.forEach(f=>f.remove());foes=[];P.reset();P.g.position.set(0,0,m=='menu'?0:-3);P.g.rotation.set(0,0,0);jx=jy=0;
+ $('#menu').hidden=m!='menu';$('#joy').hidden=$('#pad').hidden=m!='fight';P.equip(S.eq);
+ yaw=m=='menu'?Math.PI:0;pitch=m=='menu'?.1:.3;if(m=='fight'){spawn();if(S.round>=5)spawn()}hud()}
+const btn=(a,t)=>`<button data-a="${a}">${t}</button>`;
+const shop=()=>show(`<b>SHOP · 🪙 ${S.coins}</b>`+Object.entries(ITEMS).map(([k,[n,c,s,d]])=>btn('i:'+k,`${n} +${d} damage — ${S.eq[s]==k?'EQUIPPED':S.own.includes(k)?'UNLOCKED (tap to equip)':'LOCKED 🪙'+c}`)).join('')+btn('close','Close'));
+const owner=()=>show('<b>OWNER PANEL</b>'+btn('god','God mode: '+(O.god?'ON':'OFF'))+btn('dmg','5× damage: '+(O.dmg?'ON':'OFF'))+btn('speed','2× speed: '+(O.speed?'ON':'OFF'))+btn('off','Disable all powers')+btn('coins','Add 1,000 coins')+btn('all','Unlock all items')+(mode=='fight'?btn('heal','Restore health')+btn('spawn','Spawn rival')+btn('skip','Skip round'):'')+btn('close','Close'));
+let upload;
+function act(a){
+ if(a=='fight'){go('fight');document.documentElement.requestFullscreen?.().then(()=>screen.orientation.lock?.('landscape')).catch(()=>{})}
+ else if(a=='menu')go('menu');else if(a=='shop')shop();else if(a=='owner')owner();else if(a=='close')show();
+ else if(a=='jump'){if(!P.y)P.vy=5}else if(['punch','kick','weapon'].includes(a))P.attack(a);
+ else if(a=='p'||a=='r'){upload=a;$('#file').click()}
+ else if(a.startsWith('i:')){const k=a.slice(2),[,c,s]=ITEMS[k];if(!S.own.includes(k)){if(S.coins<c)return;S.coins-=c;S.own.push(k)}S.eq[s]=S.eq[s]==k?null:k;save();P.equip(S.eq);shop();hud()}
+ else{if(a in O)O[a]^=1;if(a=='off')O.god=O.dmg=O.speed=0;if(a=='coins')S.coins+=1000;if(a=='all')S.own=Object.keys(ITEMS);if(a=='heal')P.hp=100;if(a=='spawn')spawn();
+  if(a=='skip'){S.round++;save();return go('fight')}save();owner();hud()}}
+addEventListener('pointerdown',e=>{const b=e.target.closest('[data-a]');if(b&&b.closest('#pad')&&!['owner','menu'].includes(b.dataset.a)){e.preventDefault();act(b.dataset.a)}});
+addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&(!b.closest('#pad')||['owner','menu'].includes(b.dataset.a)))act(b.dataset.a)});
+$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;show('Loading…');
+ try{const m=await load(URL.createObjectURL(f),/fbx$/i.test(f.name));new Fighter(m).remove();if(!P){src.p=src.r=m;return start()}src[upload]=m;if(upload=='p'){P.remove();P=new Fighter(m)}go('menu')}catch(x){show(x.message+btn('close','Close'))}e.target.value=''};
+// joystick and camera drag, each tracks its own finger
+const joy=$('#joy'),knob=$('#knob');let jid=null,cid=null,lx,ly;
+function stick(e){const r=joy.getBoundingClientRect();let x=(e.clientX-r.left-60)/45,y=(e.clientY-r.top-60)/45;const l=Math.max(1,Math.hypot(x,y));jx=x/l;jy=y/l;knob.style.transform=`translate(${jx*35}px,${jy*35}px)`}
+joy.onpointerdown=e=>{jid=e.pointerId;joy.setPointerCapture(jid);stick(e)};joy.onpointermove=e=>{if(e.pointerId==jid)stick(e)};
+joy.onpointerup=joy.onpointercancel=joy.onlostpointercapture=()=>{jid=null;jx=jy=0;knob.style.transform=''};
+const cv=ren.domElement;cv.onpointerdown=e=>{cid=e.pointerId;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(cid)};
+cv.onpointermove=e=>{if(e.pointerId!=cid)return;yaw-=(e.clientX-lx)*.008;pitch=T.MathUtils.clamp(pitch+(e.clientY-ly)*.005,.03,1.2);lx=e.clientX;ly=e.clientY};
+cv.onpointerup=cv.onpointercancel=()=>cid=null;
+
+const turn=(f,x,z)=>f.g.rotation.y=Math.atan2(x,z);
+let ac;function sfx(f,len){ac??=new AudioContext();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(40,t+len);g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len)}
+let taps=0,tt;addEventListener('click',async e=>{if(!e.target.closest('h1')||mode!='menu')return;clearTimeout(tt);tt=setTimeout(()=>taps=0,1500);if(++taps<7)return;taps=0;
+ const c=prompt('Code');if(!c)return;const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.trim().toUpperCase()));
+ if([...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('')=='8b24997a40d8773a
